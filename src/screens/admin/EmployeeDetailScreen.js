@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, SafeAreaView } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
+import MapView, { Marker, Polyline } from 'react-native-maps';
 import Avatar from '../../components/common/Avatar';
 import StatTile from '../../components/admin/StatTile';
 import colors from '../../theme/colors';
@@ -12,6 +13,30 @@ const timeline = [
   { time: '12:30', label: 'Parada · 35 min', addr: 'Calle 25 de Mayo 110', color: colors.warning },
   { time: 'ahora', label: 'En movimiento', addr: 'Dirección norte', color: colors.primaryLight },
 ];
+
+// Mock route with coordinates (La Paz, Bolivia region)
+const routeCoordinates = [
+  { latitude: -16.2932, longitude: -63.2006 },
+  { latitude: -16.2920, longitude: -63.2015 },
+  { latitude: -16.2910, longitude: -63.2040 },
+  { latitude: -16.2900, longitude: -63.2060 },
+  { latitude: -16.2890, longitude: -63.2090 },
+  { latitude: -16.2880, longitude: -63.2110 },
+  { latitude: -16.2870, longitude: -63.2080 },
+];
+
+const stops = [
+  { latitude: -16.2910, longitude: -63.2040, label: 'Parada 1' },
+  { latitude: -16.2890, longitude: -63.2090, label: 'Parada 2' },
+  { latitude: -16.2880, longitude: -63.2110, label: 'Parada 3' },
+];
+
+const initialRegion = {
+  latitude: -16.2910,
+  longitude: -63.2060,
+  latitudeDelta: 0.03,
+  longitudeDelta: 0.03,
+};
 
 const EmployeeDetailScreen = () => {
   const navigation = useNavigation();
@@ -57,10 +82,32 @@ const EmployeeDetailScreen = () => {
           <StatTile value={employee.since ?? '—'} label="ingreso" valueSize={18} />
         </View>
 
-        <View style={styles.mapPlaceholder}>
-          <Text style={styles.mapText}>Mapa · ruta en tiempo real</Text>
-          <Text style={styles.mapSub}>Se conectará con Google Maps</Text>
-        </View>
+        <MapView style={styles.map} initialRegion={initialRegion} zoomEnabled scrollEnabled>
+          <Polyline
+            coordinates={routeCoordinates}
+            strokeColor={colors.primaryLight}
+            strokeWidth={3}
+            lineDashPattern={[5, 5]}
+          />
+          {stops.map((stop, i) => (
+            <Marker
+              key={i}
+              coordinate={stop}
+              title={stop.label}
+              pinColor={colors.warning}
+            />
+          ))}
+          <Marker
+            coordinate={routeCoordinates[0]}
+            title="Inicio"
+            pinColor={colors.success}
+          />
+          <Marker
+            coordinate={routeCoordinates[routeCoordinates.length - 1]}
+            title="Última ubicación"
+            pinColor={colors.primaryLight}
+          />
+        </MapView>
 
         <Text style={styles.sectionLabel}>Línea de tiempo</Text>
 
@@ -125,18 +172,7 @@ const styles = StyleSheet.create({
   empHours: { fontSize: 18, fontWeight: '500', color: colors.primaryLight, marginBottom: 2 },
   empSince: { fontSize: 10, color: colors.textHint },
   statRow: { flexDirection: 'row', gap: 8 },
-  mapPlaceholder: {
-    backgroundColor: colors.surface,
-    borderRadius: 14,
-    borderWidth: 0.5,
-    borderColor: colors.border,
-    height: 140,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  mapText: { fontSize: 13, color: colors.textMuted, fontWeight: '500' },
-  mapSub: { fontSize: 11, color: colors.textHint },
+  map: { height: 240, borderRadius: 14, overflow: 'hidden' },
   sectionLabel: {
     fontSize: 10,
     color: colors.textHint,

@@ -3,12 +3,14 @@ import {
   View,
   Text,
   TextInput,
-  TouchableOpacity,
   StyleSheet,
   KeyboardAvoidingView,
   Platform,
+  ActivityIndicator,
 } from 'react-native';
 import { useAuth } from '../../context/AuthContext';
+import { login as authLogin } from '../../services/authService';
+import Button from '../../components/common/Button';
 import colors from '../../theme/colors';
 
 const LoginScreen = () => {
@@ -16,19 +18,22 @@ const LoginScreen = () => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
 
-  const handleLogin = () => {
+  const handleLogin = async () => {
     if (!username || !password) {
       setError('Completa todos los campos');
       return;
     }
-
-    if (username === 'admin' && password === '1234') {
-      login({ name: 'Administrador', role: 'admin' });
-    } else if (username === 'carlos' && password === '1234') {
-      login({ name: 'Carlos García', role: 'employee' });
-    } else {
-      setError('Usuario o contraseña incorrectos');
+    setError('');
+    setLoading(true);
+    try {
+      const userData = await authLogin(username, password);
+      login(userData);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -50,6 +55,7 @@ const LoginScreen = () => {
             value={username}
             onChangeText={setUsername}
             autoCapitalize="none"
+            autoCorrect={false}
           />
 
           <Text style={styles.label}>Contraseña</Text>
@@ -64,9 +70,11 @@ const LoginScreen = () => {
 
           {error ? <Text style={styles.error}>{error}</Text> : null}
 
-          <TouchableOpacity style={styles.button} onPress={handleLogin}>
-            <Text style={styles.buttonText}>Ingresar</Text>
-          </TouchableOpacity>
+          {loading ? (
+            <ActivityIndicator color={colors.primary} style={{ marginTop: 24 }} />
+          ) : (
+            <Button label="Ingresar" onPress={handleLogin} style={styles.btn} />
+          )}
         </View>
       </View>
     </KeyboardAvoidingView>
@@ -74,15 +82,8 @@ const LoginScreen = () => {
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  inner: {
-    flex: 1,
-    justifyContent: 'center',
-    paddingHorizontal: 28,
-  },
+  container: { flex: 1, backgroundColor: colors.background },
+  inner: { flex: 1, justifyContent: 'center', paddingHorizontal: 28 },
   appName: {
     fontSize: 36,
     fontWeight: '500',
@@ -96,15 +97,8 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: 48,
   },
-  form: {
-    gap: 8,
-  },
-  label: {
-    fontSize: 13,
-    color: colors.textMuted,
-    marginBottom: 4,
-    marginTop: 8,
-  },
+  form: { gap: 8 },
+  label: { fontSize: 13, color: colors.textMuted, marginBottom: 4, marginTop: 8 },
   input: {
     backgroundColor: colors.surface,
     borderRadius: 12,
@@ -114,24 +108,8 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: colors.text,
   },
-  error: {
-    fontSize: 12,
-    color: colors.danger,
-    textAlign: 'center',
-    marginTop: 8,
-  },
-  button: {
-    backgroundColor: colors.primary,
-    borderRadius: 12,
-    padding: 16,
-    alignItems: 'center',
-    marginTop: 24,
-  },
-  buttonText: {
-    fontSize: 15,
-    fontWeight: '500',
-    color: colors.white,
-  },
+  error: { fontSize: 12, color: colors.danger, textAlign: 'center', marginTop: 8 },
+  btn: { marginTop: 24 },
 });
 
 export default LoginScreen;

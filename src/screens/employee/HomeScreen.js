@@ -1,15 +1,21 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { View, Text, ScrollView, StyleSheet, SafeAreaView } from 'react-native';
 import { useAuth } from '../../context/AuthContext';
 import ClockCard from '../../components/employee/ClockCard';
 import Button from '../../components/common/Button';
+import {
+  saveSession,
+  getSession,
+  clearSession,
+  addHistoryRecord,
+  getHistory,
+} from '../../services/storageService';
+import {
+  requestPermissions,
+  startTracking,
+  stopTracking,
+} from '../../services/locationService';
 import colors from '../../theme/colors';
-
-const mockHistory = [
-  { date: 'Miércoles 15 abr', range: '08:15 — 17:45', hours: '9h 30m' },
-  { date: 'Martes 14 abr', range: '08:50 — 18:10', hours: '9h 20m' },
-  { date: 'Lunes 13 abr', range: '08:05 — 17:30', hours: '9h 25m' },
-];
 
 const getGreeting = () => {
   const h = new Date().getHours();
@@ -18,22 +24,68 @@ const getGreeting = () => {
   return 'Buenas noches';
 };
 
+const formatHoursLabel = (startTs, endTs) => {
+  const mins = Math.round((endTs - startTs) / 60000);
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return `${h}h ${String(m).padStart(2, '0')}m`;
+};
+
 const HomeScreen = () => {
   const { user } = useAuth();
   const [isWorking, setIsWorking] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [startTime, setStartTime] = useState(null);
+  const [history, setHistory] = useState([]);
   const intervalRef = useRef(null);
 
-  const handleStart = () => {
+  // Restore active session and history on mount
+  useEffect(() => {
+    const restore = async () => {
+      const [session, hist] = await Promise.all([getSession(), getHistory()]);
+      setHistory(hist.slice(0, 3));
+      if (session) {
+        const elapsed = Math.floor((Date.now() - session.startTs) / 1000);
+        setStartTime(new Date(session.startTs));
+        setSeconds(elapsed);
+        setIsWorking(true);
+        intervalRef.current = setInterval(() => setSeconds((s) => s + 1), 1000);
+      }
+    };
+    restore();
+    return () => clearInterval(intervalRef.current);
+  }, []);
+
+  const handleStart = async () => {
+    const granted = await requestPermissions();
     const now = new Date();
+    const startTs = now.getTime();
+
+    await saveSession({ startTs });
+    if (granted) await startTracking();
+
     setStartTime(now);
+    setSeconds(0);
     setIsWorking(true);
     intervalRef.current = setInterval(() => setSeconds((s) => s + 1), 1000);
   };
 
-  const handleStop = () => {
+  const handleStop = async () => {
     clearInterval(intervalRef.current);
+
+    const endTs = Date.now();
+    const startTs = startTime?.getTime() ?? endTs;
+
+    const record = {
+      date: startTime?.toLocaleDateString('es-BO', { weekday: 'long', day: 'numeric', month: 'short' }),
+      range: `${startTime?.toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' })} — ${new Date().toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' })}`,
+      hours: formatHoursLabel(startTs, endTs),
+    };
+
+    await Promise.all([clearSession(), addHistoryRecord(record), stopTracking()]);
+
+    const hist = await getHistory();
+    setHistory(hist.slice(0, 3));
     setIsWorking(false);
     setSeconds(0);
     setStartTime(null);
@@ -66,15 +118,19 @@ const HomeScreen = () => {
 
         <View>
           <Text style={styles.sectionLabel}>Últimas jornadas</Text>
-          {mockHistory.map((item, i) => (
-            <View key={i} style={styles.historyItem}>
-              <View>
-                <Text style={styles.historyDate}>{item.date}</Text>
-                <Text style={styles.historyRange}>{item.range}</Text>
+          {history.length === 0 ? (
+            <Text style={styles.empty}>Sin jornadas registradas</Text>
+          ) : (
+            history.map((item, i) => (
+              <View key={i} style={styles.historyItem}>
+                <View>
+                  <Text style={styles.historyDate}>{item.date}</Text>
+                  <Text style={styles.historyRange}>{item.range}</Text>
+                </View>
+                <Text style={styles.historyHours}>{item.hours}</Text>
               </View>
-              <Text style={styles.historyHours}>{item.hours}</Text>
-            </View>
-          ))}
+            ))
+          )}
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -104,6 +160,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
     marginBottom: 8,
   },
+  empty: { fontSize: 12, color: colors.textHint, textAlign: 'center', marginTop: 8 },
   historyItem: {
     backgroundColor: colors.surface,
     borderRadius: 10,

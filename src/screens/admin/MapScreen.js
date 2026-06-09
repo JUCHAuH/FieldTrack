@@ -1,17 +1,24 @@
 import React from 'react';
 import { View, Text, ScrollView, StyleSheet, SafeAreaView } from 'react-native';
+import MapView, { Marker } from 'react-native-maps';
 import EmployeeRow from '../../components/admin/EmployeeRow';
 import colors from '../../theme/colors';
 
 const employees = [
-  { id: '1', initials: 'CG', name: 'Carlos García', status: 'active', location: 'Av. Heroínas' },
-  { id: '2', initials: 'ML', name: 'María López', status: 'active', location: 'Calle Sucre' },
-  { id: '3', initials: 'RV', name: 'Roberto Vera', status: 'late', location: 'Calle 25 de Mayo' },
-  { id: '4', initials: 'AM', name: 'Ana Mamani', status: 'active', location: 'Av. Blanco Galindo' },
-  { id: '5', initials: 'JP', name: 'Jorge Pinto', status: 'inactive', location: null },
+  { id: '1', initials: 'CG', name: 'Carlos García', status: 'active', location: 'Av. Heroínas', lat: -16.2932, lng: -63.2006 },
+  { id: '2', initials: 'ML', name: 'María López', status: 'active', location: 'Calle Sucre', lat: -16.2900, lng: -63.2050 },
+  { id: '3', initials: 'RV', name: 'Roberto Vera', status: 'late', location: 'Calle 25 de Mayo', lat: -16.2950, lng: -63.1980 },
+  { id: '4', initials: 'AM', name: 'Ana Mamani', status: 'active', location: 'Av. Blanco Galindo', lat: -16.2880, lng: -63.2100 },
+  { id: '5', initials: 'JP', name: 'Jorge Pinto', status: 'inactive', location: null, lat: null, lng: null },
 ];
 
 const avatarColors = ['#1e2a40', '#1a2e1a', '#2a2010', '#251a35', '#2a1a1a'];
+const initialRegion = {
+  latitude: -16.2932,
+  longitude: -63.2006,
+  latitudeDelta: 0.05,
+  longitudeDelta: 0.05,
+};
 
 const MapScreen = () => (
   <SafeAreaView style={styles.container}>
@@ -25,17 +32,29 @@ const MapScreen = () => (
       </View>
     </View>
 
-    <View style={styles.mapPlaceholder}>
-      <Text style={styles.mapTitle}>Mapa en tiempo real</Text>
-      <Text style={styles.mapSub}>Se conectará con Google Maps API</Text>
-      <View style={styles.mapDots}>
-        {employees.filter((e) => e.status !== 'inactive').map((emp, i) => (
-          <View key={emp.id} style={[styles.mapDot, { backgroundColor: avatarColors[i] }]}>
-            <Text style={styles.mapDotText}>{emp.initials}</Text>
-          </View>
+    <MapView style={styles.map} initialRegion={initialRegion} zoomEnabled scrollEnabled>
+      {employees
+        .filter((e) => e.status !== 'inactive' && e.lat && e.lng)
+        .map((emp, i) => (
+          <Marker
+            key={emp.id}
+            coordinate={{ latitude: emp.lat, longitude: emp.lng }}
+            title={emp.name}
+            description={emp.location}
+          >
+            <View
+              style={[
+                styles.markerContainer,
+                {
+                  borderColor: emp.status === 'active' ? colors.success : colors.warning,
+                },
+              ]}
+            >
+              <Text style={styles.markerText}>{emp.initials}</Text>
+            </View>
+          </Marker>
         ))}
-      </View>
-    </View>
+    </MapView>
 
     <ScrollView
       style={styles.scroll}
@@ -47,7 +66,7 @@ const MapScreen = () => (
         <EmployeeRow
           key={emp.id}
           employee={emp}
-          avatarColor={avatarColors[i]}
+          avatarIndex={i}
           onPress={() => {}}
         />
       ))}
@@ -78,28 +97,21 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   adminBadgeText: { fontSize: 11, color: colors.admin },
-  mapPlaceholder: {
-    height: 220,
-    backgroundColor: colors.surface,
-    borderBottomWidth: 0.5,
-    borderBottomColor: colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  mapTitle: { fontSize: 14, fontWeight: '500', color: colors.textMuted },
-  mapSub: { fontSize: 11, color: colors.textHint },
-  mapDots: { flexDirection: 'row', gap: 10, marginTop: 8 },
-  mapDot: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+  map: { height: 280 },
+  markerContainer: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.primaryLight,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
-    borderColor: colors.primaryLight,
   },
-  mapDotText: { fontSize: 11, fontWeight: '500', color: colors.white },
+  markerText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.white,
+  },
   scroll: { flex: 1 },
   body: { padding: 16, gap: 4 },
   sectionLabel: {

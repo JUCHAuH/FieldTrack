@@ -1,27 +1,51 @@
 {
   "expo": {
-    "name": "FieldTrack",
+    "name": "CheckIn",
     "slug": "FieldTrack",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#0f0f1c"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "CheckIn necesita tu ubicación para registrar tu asistencia.",
+        "NSLocationAlwaysUsageDescription": "CheckIn necesita tu ubicación en segundo plano durante tu jornada laboral.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "CheckIn necesita tu ubicación para registrar tu asistencia."
+      }
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+        "backgroundColor": "#0f0f1c"
       },
-      "edgeToEdgeEnabled": true
+      "edgeToEdgeEnabled": true,
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION"
+      ]
     },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "CheckIn necesita tu ubicación durante tu jornada laboral.",
+          "locationAlwaysPermission": "CheckIn necesita tu ubicación en segundo plano.",
+          "locationWhenInUsePermission": "CheckIn necesita tu ubicación para registrar tu asistencia.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ]
+    ],
     "web": {
       "favicon": "./assets/favicon.png"
     }
