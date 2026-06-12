@@ -1,12 +1,17 @@
 import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createStackNavigator } from '@react-navigation/stack';
-import { Text } from 'react-native';
+import { Text, Platform, View } from 'react-native';
 import DashboardScreen from '../screens/admin/DashboardScreen';
-import MapScreen from '../screens/admin/MapScreen';
 import HistoryScreen from '../screens/admin/HistoryScreen';
 import EmployeeDetailScreen from '../screens/admin/EmployeeDetailScreen';
+import UserManagementScreen from '../screens/admin/UserManagementScreen';
 import colors from '../theme/colors';
+
+// Importar MapScreen solo en plataforma nativa
+const MapScreen = Platform.OS === 'web' 
+  ? () => <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}><Text>Mapa no disponible en web</Text></View>
+  : require('../screens/admin/MapScreen').default;
 
 const Tab = createBottomTabNavigator();
 const Stack = createStackNavigator();
@@ -61,6 +66,16 @@ const AdminNavigator = () => {
           tabBarLabel: 'Historial',
           tabBarIcon: ({ color }) => (
             <Text style={{ fontSize: 18, color }}>◷</Text>
+          ),
+        }}
+      />
+      <Tab.Screen
+        name="Users"
+        component={UserManagementScreen}
+        options={{
+          tabBarLabel: 'Usuarios',
+          tabBarIcon: ({ color }) => (
+            <Text style={{ fontSize: 18, color }}>👥</Text>
           ),
         }}
       />

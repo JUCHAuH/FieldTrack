@@ -3,6 +3,11 @@ import { View, Text, ScrollView, StyleSheet, SafeAreaView } from 'react-native';
 import { useAuth } from '../../context/AuthContext';
 import ClockCard from '../../components/employee/ClockCard';
 import Button from '../../components/common/Button';
+import locationService, {
+  requestPermissions,
+  startTracking,
+  stopTracking,
+} from '../../services/locationService';
 import {
   saveSession,
   getSession,
@@ -10,11 +15,7 @@ import {
   addHistoryRecord,
   getHistory,
 } from '../../services/storageService';
-import {
-  requestPermissions,
-  startTracking,
-  stopTracking,
-} from '../../services/locationService';
+import { startSession, endSession } from '../../services/sessionsService';
 import colors from '../../theme/colors';
 
 const getGreeting = () => {
@@ -32,14 +33,13 @@ const formatHoursLabel = (startTs, endTs) => {
 };
 
 const HomeScreen = () => {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const [isWorking, setIsWorking] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [startTime, setStartTime] = useState(null);
   const [history, setHistory] = useState([]);
   const intervalRef = useRef(null);
 
-  // Restore active session and history on mount
   useEffect(() => {
     const restore = async () => {
       const [session, hist] = await Promise.all([getSession(), getHistory()]);
@@ -50,6 +50,8 @@ const HomeScreen = () => {
         setSeconds(elapsed);
         setIsWorking(true);
         intervalRef.current = setInterval(() => setSeconds((s) => s + 1), 1000);
+        // Reinicia el tracking en foreground si la app fue cerrada y reabierta
+        startTracking();
       }
     };
     restore();
@@ -57,12 +59,25 @@ const HomeScreen = () => {
   }, []);
 
   const handleStart = async () => {
-    const granted = await requestPermissions();
     const now = new Date();
     const startTs = now.getTime();
 
-    await saveSession({ startTs });
-    if (granted) await startTracking();
+    // Guardar sesión en Firestore y obtener su ID para poder cerrarla después
+    let sessionId = null;
+    try {
+      sessionId = await startSession(user.uid);
+    } catch (e) {
+      console.warn('[HomeScreen] No se pudo crear sesión en Firestore', e);
+    }
+
+    // Persistir localmente (incluye sessionId para el cierre)
+    await saveSession({ startTs, sessionId });
+
+    // Tracking foreground (mientras la app está abierta)
+    await startTracking();
+
+    // Tracking background (pantalla bloqueada) — pide permiso "Permitir siempre"
+    locationService.startBackgroundLocationTracking();
 
     setStartTime(now);
     setSeconds(0);
@@ -76,13 +91,29 @@ const HomeScreen = () => {
     const endTs = Date.now();
     const startTs = startTime?.getTime() ?? endTs;
 
+    // Cerrar sesión en Firestore
+    const session = await getSession();
+    if (session?.sessionId) {
+      try {
+        await endSession(session.sessionId, startTs);
+      } catch (e) {
+        console.warn('[HomeScreen] No se pudo cerrar sesión en Firestore', e);
+      }
+    }
+
     const record = {
       date: startTime?.toLocaleDateString('es-BO', { weekday: 'long', day: 'numeric', month: 'short' }),
       range: `${startTime?.toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' })} — ${new Date().toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' })}`,
       hours: formatHoursLabel(startTs, endTs),
+      durationMs: endTs - startTs,
     };
 
-    await Promise.all([clearSession(), addHistoryRecord(record), stopTracking()]);
+    await Promise.all([
+      clearSession(),
+      addHistoryRecord(record),
+      stopTracking(),
+      locationService.stopBackgroundLocationTracking(),
+    ]);
 
     const hist = await getHistory();
     setHistory(hist.slice(0, 3));
@@ -94,8 +125,11 @@ const HomeScreen = () => {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.appName}>Registro</Text>
-        <Text style={styles.appSub}>Control de asistencia</Text>
+        <View>
+          <Text style={styles.appName}>Registro</Text>
+          <Text style={styles.appSub}>Control de asistencia</Text>
+        </View>
+        <Text style={styles.logoutBtn} onPress={logout}>Salir</Text>
       </View>
 
       <ScrollView
@@ -105,7 +139,7 @@ const HomeScreen = () => {
       >
         <View style={styles.greeting}>
           <Text style={styles.greetingText}>{getGreeting()},</Text>
-          <Text style={styles.workerName}>{user?.name}</Text>
+          <Text style={styles.workerName}>{user?.displayName}</Text>
         </View>
 
         <ClockCard isWorking={isWorking} seconds={seconds} startTime={startTime} />
@@ -145,9 +179,13 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderBottomWidth: 0.5,
     borderBottomColor: colors.border,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
   },
   appName: { fontSize: 16, fontWeight: '500', color: colors.text },
   appSub: { fontSize: 10, color: colors.textHint },
+  logoutBtn: { fontSize: 13, color: colors.textMuted },
   scroll: { flex: 1 },
   body: { padding: 16, gap: 12 },
   greeting: { marginBottom: 4 },

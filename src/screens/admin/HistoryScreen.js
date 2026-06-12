@@ -1,81 +1,150 @@
-import React from 'react';
-import { View, Text, ScrollView, StyleSheet, SafeAreaView } from 'react-native';
+import React, { useState, useCallback } from 'react';
+import { View, Text, ScrollView, RefreshControl, StyleSheet, SafeAreaView, ActivityIndicator } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import Avatar from '../../components/common/Avatar';
 import StatTile from '../../components/admin/StatTile';
+import { getAllEmployees } from '../../services/userManagementService';
+import { getAllSessionsByDate } from '../../services/sessionsService';
 import colors from '../../theme/colors';
-
-const historyData = [
-  {
-    date: 'Jueves 16 abr',
-    records: [
-      { initials: 'CG', name: 'Carlos García', range: '08:30 — 18:10', hours: '9h 40m', km: '12.7 km' },
-      { initials: 'ML', name: 'María López', range: '08:05 — 17:45', hours: '9h 40m', km: '10.2 km' },
-      { initials: 'RV', name: 'Roberto Vera', range: '09:10 — 18:00', hours: '8h 50m', km: '8.5 km' },
-      { initials: 'AM', name: 'Ana Mamani', range: '08:50 — 17:30', hours: '8h 40m', km: '9.1 km' },
-    ],
-  },
-  {
-    date: 'Miércoles 15 abr',
-    records: [
-      { initials: 'CG', name: 'Carlos García', range: '08:15 — 17:45', hours: '9h 30m', km: '11.3 km' },
-      { initials: 'ML', name: 'María López', range: '08:00 — 17:30', hours: '9h 30m', km: '9.8 km' },
-      { initials: 'RV', name: 'Roberto Vera', range: '08:45 — 17:50', hours: '9h 05m', km: '7.9 km' },
-      { initials: 'AM', name: 'Ana Mamani', range: '08:30 — 17:00', hours: '8h 30m', km: '8.4 km' },
-      { initials: 'JP', name: 'Jorge Pinto', range: '09:00 — 17:00', hours: '8h 00m', km: '6.2 km' },
-    ],
-  },
-];
 
 const avatarColors = ['#1e2a40', '#1a2e1a', '#2a2010', '#251a35', '#2a1a1a'];
 
-const HistoryScreen = () => (
-  <SafeAreaView style={styles.container}>
-    <View style={styles.header}>
-      <View>
-        <Text style={styles.appName}>Historial</Text>
-        <Text style={styles.appSub}>Registro de jornadas</Text>
-      </View>
-      <View style={styles.adminBadge}>
-        <Text style={styles.adminBadgeText}>Admin</Text>
-      </View>
-    </View>
+const getInitials = (name = '') =>
+  name.split(' ').slice(0, 2).map((n) => n[0] ?? '').join('').toUpperCase();
 
-    <ScrollView
-      style={styles.scroll}
-      contentContainerStyle={styles.body}
-      showsVerticalScrollIndicator={false}
-    >
-      <View style={styles.statRow}>
-        <StatTile value="5" label="Empleados" />
-        <StatTile value="18" label="Jornadas mes" />
-        <StatTile value="9h" label="Prom. diario" />
-      </View>
+const formatTime = (date) =>
+  date?.toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' }) ?? '--:--';
 
-      {historyData.map((day, di) => (
-        <View key={di}>
-          <Text style={styles.sectionLabel}>{day.date}</Text>
-          {day.records.map((rec, ri) => (
-            <View key={ri} style={styles.recordRow}>
-              <Avatar
-                initials={rec.initials}
-                size={36}
-                color={avatarColors[ri % avatarColors.length]}
-              />
-              <View style={styles.recInfo}>
-                <Text style={styles.recName}>{rec.name}</Text>
-                <Text style={styles.recRange}>{rec.range}</Text>
-              </View>
-              <View style={styles.recRight}>
-                <Text style={styles.recHours}>{rec.hours}</Text>
-                <Text style={styles.recKm}>{rec.km}</Text>
-              </View>
-            </View>
-          ))}
+const formatDuration = (ms) => {
+  if (!ms) return '--';
+  const h = Math.floor(ms / 3600000);
+  const m = Math.floor((ms % 3600000) / 60000);
+  return `${h}h ${String(m).padStart(2, '0')}m`;
+};
+
+const formatDateLabel = (dateStr) => {
+  const [year, month, day] = dateStr.split('-').map(Number);
+  const d = new Date(year, month - 1, day);
+  return d.toLocaleDateString('es-BO', { weekday: 'long', day: 'numeric', month: 'short' });
+};
+
+const HistoryScreen = () => {
+  const [grouped, setGrouped] = useState({});
+  const [userMap, setUserMap] = useState({});
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async (isRefresh = false) => {
+    if (isRefresh) setRefreshing(true);
+    else setLoading(true);
+    setError('');
+    try {
+      const [emps, sessionGroups] = await Promise.all([
+        getAllEmployees(),
+        getAllSessionsByDate(7),
+      ]);
+      const map = {};
+      for (const emp of emps) map[emp.uid] = emp;
+      setUserMap(map);
+      setGrouped(sessionGroups);
+    } catch (e) {
+      console.warn('[AdminHistory] load error', e);
+      setError('No se pudo cargar el historial. Revisa tu conexión.');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  const dates = Object.keys(grouped).sort((a, b) => b.localeCompare(a));
+  const totalSessions = Object.values(grouped).reduce((s, arr) => s + arr.length, 0);
+  const totalEmployees = Object.keys(userMap).length;
+
+  const avgDuration = () => {
+    const allSessions = Object.values(grouped).flat().filter((s) => s.durationMs);
+    if (allSessions.length === 0) return '--';
+    const avg = allSessions.reduce((s, r) => s + r.durationMs, 0) / allSessions.length;
+    return formatDuration(avg);
+  };
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <View style={styles.header}>
+        <View>
+          <Text style={styles.appName}>Historial</Text>
+          <Text style={styles.appSub}>Últimos 7 días</Text>
         </View>
-      ))}
-    </ScrollView>
-  </SafeAreaView>
-);
+        <View style={styles.adminBadge}>
+          <Text style={styles.adminBadgeText}>Admin</Text>
+        </View>
+      </View>
+
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.body}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => load(true)}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
+          />
+        }
+      >
+        <View style={styles.statRow}>
+          <StatTile value={totalEmployees} label="Empleados" />
+          <StatTile value={totalSessions} label="Jornadas" />
+          <StatTile value={avgDuration()} label="Prom. diario" />
+        </View>
+
+        {error ? (
+          <Text style={styles.errorMsg}>{error}</Text>
+        ) : loading ? (
+          <ActivityIndicator color={colors.primary} size="large" style={{ marginTop: 20 }} />
+        ) : dates.length === 0 ? (
+          <Text style={styles.empty}>Sin jornadas registradas</Text>
+        ) : (
+          dates.map((date) => (
+            <View key={date}>
+              <Text style={styles.sectionLabel}>{formatDateLabel(date)}</Text>
+              {grouped[date].map((session, i) => {
+                const emp = userMap[session.userId];
+                if (!emp) return null;
+                const colorIdx = Object.keys(userMap).indexOf(session.userId);
+                return (
+                  <View key={session.id} style={styles.recordRow}>
+                    <Avatar
+                      initials={getInitials(emp.displayName)}
+                      size={36}
+                      color={avatarColors[colorIdx % avatarColors.length]}
+                    />
+                    <View style={styles.recInfo}>
+                      <Text style={styles.recName}>{emp.displayName}</Text>
+                      <Text style={styles.recRange}>
+                        {formatTime(session.startTime)}
+                        {session.endTime ? ` — ${formatTime(session.endTime)}` : ' — en curso'}
+                      </Text>
+                    </View>
+                    <View style={styles.recRight}>
+                      <Text style={styles.recHours}>{formatDuration(session.durationMs)}</Text>
+                      {!session.endTime && (
+                        <Text style={styles.recActive}>● activo</Text>
+                      )}
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          ))
+        )}
+      </ScrollView>
+    </SafeAreaView>
+  );
+};
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
@@ -106,11 +175,13 @@ const styles = StyleSheet.create({
   sectionLabel: {
     fontSize: 10,
     color: colors.textHint,
-    textTransform: 'uppercase',
+    textTransform: 'capitalize',
     letterSpacing: 0.6,
     marginTop: 8,
     marginBottom: 6,
   },
+  empty: { fontSize: 12, color: colors.textHint, textAlign: 'center', marginTop: 20 },
+  errorMsg: { fontSize: 12, color: colors.danger, textAlign: 'center', marginTop: 20, paddingHorizontal: 16 },
   recordRow: {
     backgroundColor: colors.surface,
     borderRadius: 12,
@@ -127,7 +198,7 @@ const styles = StyleSheet.create({
   recRange: { fontSize: 10, color: colors.textHint },
   recRight: { alignItems: 'flex-end', gap: 2 },
   recHours: { fontSize: 12, fontWeight: '500', color: colors.primaryLight },
-  recKm: { fontSize: 10, color: colors.textHint },
+  recActive: { fontSize: 10, color: colors.success },
 });
 
 export default HistoryScreen;

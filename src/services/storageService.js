@@ -1,5 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+const KEYS = {
+  USER:    '@fieldtrack/user',
+  SESSION: '@fieldtrack/session',
+  HISTORY: '@fieldtrack/history',
+  COORDS:  '@fieldtrack/coords',
+};
+
 const storage = {
   async set(key, value) {
     try {
@@ -29,16 +36,8 @@ const storage = {
 };
 
 export default storage;
-import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const KEYS = {
-  USER:    '@fieldtrack/user',
-  SESSION: '@fieldtrack/session',
-  HISTORY: '@fieldtrack/history',
-  COORDS:  '@fieldtrack/coords',
-};
-
-// ── User ──────────────────────────────────────────────
+// ─── User ───────────────────────────────────────────────
 export const saveUser = async (user) =>
   AsyncStorage.setItem(KEYS.USER, JSON.stringify(user));
 
@@ -49,7 +48,7 @@ export const getUser = async () => {
 
 export const clearUser = async () => AsyncStorage.removeItem(KEYS.USER);
 
-// ── Active session (current shift) ────────────────────
+// ─── Active session (current shift) ─────────────────────
 export const saveSession = async (session) =>
   AsyncStorage.setItem(KEYS.SESSION, JSON.stringify(session));
 
@@ -60,7 +59,7 @@ export const getSession = async () => {
 
 export const clearSession = async () => AsyncStorage.removeItem(KEYS.SESSION);
 
-// ── History (completed shifts) ────────────────────────
+// ─── History (completed shifts) ─────────────────────────
 export const addHistoryRecord = async (record) => {
   const raw = await AsyncStorage.getItem(KEYS.HISTORY);
   const history = raw ? JSON.parse(raw) : [];
@@ -73,7 +72,7 @@ export const getHistory = async () => {
   return raw ? JSON.parse(raw) : [];
 };
 
-// ── GPS coordinates buffer ─────────────────────────────
+// ─── GPS coordinates buffer ──────────────────────────────
 export const appendCoord = async (coord) => {
   const raw = await AsyncStorage.getItem(KEYS.COORDS);
   const coords = raw ? JSON.parse(raw) : [];

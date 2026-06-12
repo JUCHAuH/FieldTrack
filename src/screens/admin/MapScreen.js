@@ -1,78 +1,169 @@
-import React from 'react';
-import { View, Text, ScrollView, StyleSheet, SafeAreaView } from 'react-native';
+import React, { useState, useEffect, useRef } from 'react';
+import { View, Text, ScrollView, StyleSheet, SafeAreaView, ActivityIndicator } from 'react-native';
 import MapView, { Marker } from 'react-native-maps';
 import EmployeeRow from '../../components/admin/EmployeeRow';
+import { getAllEmployees } from '../../services/userManagementService';
+import { subscribeToAllEmployeeLocations } from '../../services/firebaseService';
+import { getTodaySessions } from '../../services/sessionsService';
 import colors from '../../theme/colors';
 
-const employees = [
-  { id: '1', initials: 'CG', name: 'Carlos García', status: 'active', location: 'Av. Heroínas', lat: -16.2932, lng: -63.2006 },
-  { id: '2', initials: 'ML', name: 'María López', status: 'active', location: 'Calle Sucre', lat: -16.2900, lng: -63.2050 },
-  { id: '3', initials: 'RV', name: 'Roberto Vera', status: 'late', location: 'Calle 25 de Mayo', lat: -16.2950, lng: -63.1980 },
-  { id: '4', initials: 'AM', name: 'Ana Mamani', status: 'active', location: 'Av. Blanco Galindo', lat: -16.2880, lng: -63.2100 },
-  { id: '5', initials: 'JP', name: 'Jorge Pinto', status: 'inactive', location: null, lat: null, lng: null },
-];
-
 const avatarColors = ['#1e2a40', '#1a2e1a', '#2a2010', '#251a35', '#2a1a1a'];
-const initialRegion = {
-  latitude: -16.2932,
-  longitude: -63.2006,
-  latitudeDelta: 0.05,
-  longitudeDelta: 0.05,
+
+const getInitials = (name = '') =>
+  name.split(' ').slice(0, 2).map((n) => n[0] ?? '').join('').toUpperCase();
+
+const DEFAULT_REGION = {
+  latitude: -17.7863,
+  longitude: -63.1812,
+  latitudeDelta: 0.08,
+  longitudeDelta: 0.08,
 };
 
-const MapScreen = () => (
-  <SafeAreaView style={styles.container}>
-    <View style={styles.header}>
-      <View>
-        <Text style={styles.appName}>Mapa</Text>
-        <Text style={styles.appSub}>Tiempo real</Text>
-      </View>
-      <View style={styles.adminBadge}>
-        <Text style={styles.adminBadgeText}>Admin</Text>
-      </View>
-    </View>
+const MapScreen = () => {
+  const [employees, setEmployees] = useState([]);
+  const [locations, setLocations] = useState({}); // { userId: { latitude, longitude } }
+  const [loading, setLoading] = useState(true);
+  const unsubscribeRef = useRef(null);
 
-    <MapView style={styles.map} initialRegion={initialRegion} zoomEnabled scrollEnabled>
-      {employees
-        .filter((e) => e.status !== 'inactive' && e.lat && e.lng)
-        .map((emp, i) => (
-          <Marker
-            key={emp.id}
-            coordinate={{ latitude: emp.lat, longitude: emp.lng }}
-            title={emp.name}
-            description={emp.location}
+  useEffect(() => {
+    let mounted = true;
+
+    const init = async () => {
+      try {
+        const [emps, sessions] = await Promise.all([
+          getAllEmployees(),
+          getTodaySessions(),
+        ]);
+        if (!mounted) return;
+
+        const sessionByUser = {};
+        for (const s of sessions) {
+          if (!sessionByUser[s.userId] ||
+              (s.startTime?.getTime() ?? 0) > (sessionByUser[s.userId].startTime?.getTime() ?? 0)) {
+            sessionByUser[s.userId] = s;
+          }
+        }
+
+        const enriched = emps.map((emp, i) => ({
+          id: emp.uid,
+          initials: getInitials(emp.displayName),
+          name: emp.displayName,
+          avatarColor: avatarColors[i % avatarColors.length],
+          status: sessionByUser[emp.uid]?.endTime === null ? 'active' : 'inactive',
+        }));
+
+        setEmployees(enriched);
+        setLoading(false);
+
+        // Suscribirse a ubicaciones en tiempo real solo de empleados activos
+        const activeIds = enriched
+          .filter((e) => e.status === 'active')
+          .map((e) => e.id);
+
+        if (activeIds.length > 0) {
+          unsubscribeRef.current = subscribeToAllEmployeeLocations(
+            activeIds,
+            ({ userId, locations: locs }) => {
+              if (!mounted) return;
+              if (locs.length > 0) {
+                setLocations((prev) => ({
+                  ...prev,
+                  [userId]: {
+                    latitude: locs[0].latitude,
+                    longitude: locs[0].longitude,
+                  },
+                }));
+              }
+            }
+          );
+        }
+      } catch (e) {
+        console.warn('[MapScreen] init error', e);
+        if (mounted) setLoading(false);
+      }
+    };
+
+    init();
+
+    return () => {
+      mounted = false;
+      if (unsubscribeRef.current) unsubscribeRef.current();
+    };
+  }, []);
+
+  const activeEmployees = employees.filter(
+    (e) => e.status === 'active' && locations[e.id]
+  );
+
+  // Centrar mapa en el primer empleado activo con ubicación conocida
+  const initialRegion =
+    activeEmployees.length > 0
+      ? {
+          latitude: locations[activeEmployees[0].id].latitude,
+          longitude: locations[activeEmployees[0].id].longitude,
+          latitudeDelta: 0.05,
+          longitudeDelta: 0.05,
+        }
+      : DEFAULT_REGION;
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <View style={styles.header}>
+        <View>
+          <Text style={styles.appName}>Mapa</Text>
+          <Text style={styles.appSub}>Tiempo real · {activeEmployees.length} activos</Text>
+        </View>
+        <View style={styles.adminBadge}>
+          <Text style={styles.adminBadgeText}>Admin</Text>
+        </View>
+      </View>
+
+      {loading ? (
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator color={colors.primary} size="large" />
+        </View>
+      ) : (
+        <>
+          <MapView style={styles.map} initialRegion={initialRegion} zoomEnabled scrollEnabled>
+            {activeEmployees.map((emp) => (
+              <Marker
+                key={emp.id}
+                coordinate={locations[emp.id]}
+                title={emp.name}
+              >
+                <View
+                  style={[styles.markerContainer, { borderColor: colors.success }]}
+                >
+                  <Text style={styles.markerText}>{emp.initials}</Text>
+                </View>
+              </Marker>
+            ))}
+          </MapView>
+
+          <ScrollView
+            style={styles.scroll}
+            contentContainerStyle={styles.body}
+            showsVerticalScrollIndicator={false}
           >
-            <View
-              style={[
-                styles.markerContainer,
-                {
-                  borderColor: emp.status === 'active' ? colors.success : colors.warning,
-                },
-              ]}
-            >
-              <Text style={styles.markerText}>{emp.initials}</Text>
-            </View>
-          </Marker>
-        ))}
-    </MapView>
-
-    <ScrollView
-      style={styles.scroll}
-      contentContainerStyle={styles.body}
-      showsVerticalScrollIndicator={false}
-    >
-      <Text style={styles.sectionLabel}>Ubicaciones actuales</Text>
-      {employees.map((emp, i) => (
-        <EmployeeRow
-          key={emp.id}
-          employee={emp}
-          avatarIndex={i}
-          onPress={() => {}}
-        />
-      ))}
-    </ScrollView>
-  </SafeAreaView>
-);
+            <Text style={styles.sectionLabel}>Ubicaciones actuales</Text>
+            {employees.length === 0 ? (
+              <Text style={styles.empty}>No hay empleados registrados</Text>
+            ) : (
+              employees.map((emp, i) => (
+                <EmployeeRow
+                  key={emp.id}
+                  employee={emp}
+                  avatarColor={emp.avatarColor}
+                  onPress={() => {}}
+                />
+              ))
+            )}
+          </ScrollView>
+        </>
+      )}
+    </SafeAreaView>
+  );
+};
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
@@ -97,6 +188,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   adminBadgeText: { fontSize: 11, color: colors.admin },
+  loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   map: { height: 280 },
   markerContainer: {
     width: 40,
@@ -107,11 +199,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderWidth: 2,
   },
-  markerText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.white,
-  },
+  markerText: { fontSize: 12, fontWeight: '600', color: colors.white },
   scroll: { flex: 1 },
   body: { padding: 16, gap: 4 },
   sectionLabel: {
@@ -121,6 +209,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
     marginBottom: 4,
   },
+  empty: { fontSize: 12, color: colors.textHint, textAlign: 'center', marginTop: 20 },
 });
 
 export default MapScreen;

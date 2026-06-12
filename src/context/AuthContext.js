@@ -1,54 +1,100 @@
 import React, { createContext, useState, useContext, useEffect } from 'react';
-import storage from '../services/storageService';
+import { onAuthStateChanged } from 'firebase/auth';
+import { auth } from '../services/firebaseConfig';
+import { getCurrentUserData } from '../services/userManagementService';
+import { loginUser, logoutUser } from '../services/userManagementService';
 
 const AuthContext = createContext();
-const STORAGE_KEY = 'FT_user';
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [rehydrated, setRehydrated] = useState(false);
+  const [loading, setLoading] = useState(true);
 
+  // Listener para cambios de autenticación de Firebase
   useEffect(() => {
     let mounted = true;
-    (async () => {
+
+    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       try {
-        const stored = await storage.get(STORAGE_KEY);
-        if (mounted && stored) setUser(stored);
-      } catch (e) {
-        console.warn('[Auth] rehydrate error', e);
+        if (mounted) {
+          if (firebaseUser) {
+            // Usuario autenticado - obtener datos de Firestore
+            const userData = await getCurrentUserData(firebaseUser.uid);
+            if (userData && mounted) {
+              setUser({
+                uid: firebaseUser.uid,
+                ...userData,
+              });
+            }
+          } else {
+            // Usuario no autenticado
+            if (mounted) setUser(null);
+          }
+        }
+      } catch (error) {
+        console.error('[AuthContext] Error checking auth state:', error);
+        if (mounted) setUser(null);
       } finally {
-        if (mounted) setRehydrated(true);
+        if (mounted) {
+          setLoading(false);
+          setRehydrated(true);
+        }
       }
-    })();
+    });
 
     return () => {
       mounted = false;
+      unsubscribe();
     };
   }, []);
 
-  const login = async (userData) => {
-    setUser(userData);
+  const login = async (email, password) => {
     try {
-      await storage.set(STORAGE_KEY, userData);
-    } catch (e) {
-      console.warn('[Auth] persist user', e);
+      setLoading(true);
+      const userData = await loginUser(email, password);
+      // El estado se actualiza automáticamente via onAuthStateChanged
+      return userData;
+    } catch (error) {
+      console.error('[AuthContext] Login error:', error);
+      throw error;
+    } finally {
+      setLoading(false);
     }
   };
 
   const logout = async () => {
-    setUser(null);
     try {
-      await storage.remove(STORAGE_KEY);
-    } catch (e) {
-      console.warn('[Auth] remove user', e);
+      setLoading(true);
+      await logoutUser();
+      // El estado se actualiza automáticamente via onAuthStateChanged
+    } catch (error) {
+      console.error('[AuthContext] Logout error:', error);
+      throw error;
+    } finally {
+      setLoading(false);
     }
   };
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, rehydrated }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        login,
+        logout,
+        rehydrated,
+        loading,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );
 };
 
-export const useAuth = () => useContext(AuthContext);
+export const useAuth = () => {
+  const context = useContext(AuthContext);
+  if (!context) {
+    throw new Error('useAuth debe usarse dentro de AuthProvider');
+  }
+  return context;
+};
