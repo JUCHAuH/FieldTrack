@@ -17,7 +17,6 @@ Permite a los empleados registrar el inicio y fin de su jornada laboral con un s
 - [Configuración de Firebase](#configuración-de-firebase)
 - [Scripts disponibles](#scripts-disponibles)
 - [Roadmap](#roadmap)
-- [Licencia](#licencia)
 
 ---
 
@@ -171,7 +170,6 @@ npx expo start
 
 Escanea el código QR con Expo Go (Android/iOS) o presiona `a` / `i` para abrir en un emulador.
 
-> El mapa en tiempo real (`react-native-maps`) y el tracking en segundo plano (`expo-task-manager`) requieren un build nativo o Expo Go en un dispositivo real — no están disponibles en la versión web.
 
 ---
 
@@ -202,8 +200,6 @@ Al primer arranque, la app crea automáticamente un usuario administrador de dem
 | Email | `admin@test.com` |
 | Contraseña | `admin123` |
 
-> ⚠️ Cambia o elimina estas credenciales antes de desplegar a producción.
-
 ---
 
 ## Scripts disponibles
@@ -223,9 +219,3 @@ Al primer arranque, la app crea automáticamente un usuario administrador de dem
 - [ ] Exportación de reportes diarios a PDF/Excel
 - [ ] Geocercas (alertas al entrar/salir de zonas definidas)
 - [ ] Build firmado con EAS para distribución (Android/iOS)
-
----
-
-## Licencia
-
-Distribuido bajo la licencia MIT. Ver [LICENSE](LICENSE) para más información.
