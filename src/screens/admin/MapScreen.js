@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, ScrollView, StyleSheet, SafeAreaView, ActivityIndicator } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
 import MapView, { Marker } from 'react-native-maps';
 import EmployeeRow from '../../components/admin/EmployeeRow';
 import { getAllEmployees } from '../../services/userManagementService';
@@ -20,6 +21,7 @@ const DEFAULT_REGION = {
 };
 
 const MapScreen = () => {
+  const navigation = useNavigation();
   const [employees, setEmployees] = useState([]);
   const [locations, setLocations] = useState({}); // { userId: { latitude, longitude } }
   const [loading, setLoading] = useState(true);
@@ -154,7 +156,9 @@ const MapScreen = () => {
                   key={emp.id}
                   employee={emp}
                   avatarColor={emp.avatarColor}
-                  onPress={() => {}}
+                  onPress={() => navigation.navigate('EmployeeDetail', {
+                    employee: { id: emp.id, name: emp.name, initials: emp.initials },
+                  })}
                 />
               ))
             )}

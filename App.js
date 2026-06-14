@@ -2,28 +2,22 @@ import 'react-native-gesture-handler';
 import './src/services/locationService';
 import React, { useEffect } from 'react';
 import { createUserWithEmailAndPassword } from 'firebase/auth';
-import { doc, setDoc, getDoc, Timestamp } from 'firebase/firestore';
-import { secondaryAuth, db } from './src/services/firebaseConfig';
+import { secondaryAuth } from './src/services/firebaseConfig';
 import { AuthProvider } from './src/context/AuthContext';
 import AppNavigator from './src/navigation/AppNavigator';
 
 const ADMIN_EMAIL = 'admin@test.com';
 const ADMIN_PASS = 'admin123';
 
-// Crea el admin demo la primera vez que corre la app.
-// Si ya existe (email-already-in-use) lo ignora silenciosamente.
+// Crea el usuario admin demo en Firebase Auth la primera vez que corre la app
+// (si ya existe, "email-already-in-use" se ignora). Su perfil en Firestore
+// (users/{uid}, role: 'admin') se crea solo en el primer login, vía el
+// auto-registro de loginUser en userManagementService — escribir el doc aquí
+// fallaría con permission-denied porque en este punto nadie está autenticado
+// en la app principal (secondaryAuth es una instancia aparte).
 const seedAdmin = async () => {
   try {
-    const cred = await createUserWithEmailAndPassword(secondaryAuth, ADMIN_EMAIL, ADMIN_PASS);
-    await setDoc(doc(db, 'users', cred.user.uid), {
-      uid: cred.user.uid,
-      email: ADMIN_EMAIL,
-      displayName: 'Admin',
-      role: 'admin',
-      createdAt: Timestamp.now(),
-      status: 'active',
-      lastLogin: null,
-    });
+    await createUserWithEmailAndPassword(secondaryAuth, ADMIN_EMAIL, ADMIN_PASS);
   } catch (e) {
     if (!e.code?.includes('email-already-in-use')) {
       console.warn('[seed] admin creation failed:', e.message);

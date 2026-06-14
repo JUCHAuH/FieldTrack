@@ -3,7 +3,6 @@ import {
   addDoc,
   query,
   where,
-  orderBy,
   getDocs,
   Timestamp,
   onSnapshot,
@@ -12,6 +11,7 @@ import {
   limit,
 } from 'firebase/firestore';
 import { db } from './firebaseConfig';
+import { localDateStr } from '../utils/date';
 
 /**
  * Guardar ubicación de empleado en Firestore
@@ -25,7 +25,7 @@ export const saveLocation = async (userId, latitude, longitude, accuracy) => {
       longitude,
       accuracy,
       timestamp: Timestamp.now(),
-      date: new Date().toISOString().split('T')[0], // YYYY-MM-DD para queries sin índice compuesto
+      date: localDateStr(), // YYYY-MM-DD para queries sin índice compuesto
     });
     return docRef.id;
   } catch (error) {
@@ -35,15 +35,16 @@ export const saveLocation = async (userId, latitude, longitude, accuracy) => {
 };
 
 /**
- * Obtener últimas ubicaciones de un empleado
+ * Obtener últimas ubicaciones de un empleado (de hoy).
+ * Evita orderBy + where en campos distintos (requeriría índice compuesto):
+ * filtra por userId + date y ordena/limita en cliente.
  */
 export const getEmployeeLocations = async (userId, limitCount = 50) => {
   try {
     const q = query(
       collection(db, 'locations'),
       where('userId', '==', userId),
-      orderBy('timestamp', 'desc'),
-      limit(limitCount)
+      where('date', '==', localDateStr())
     );
     const querySnapshot = await getDocs(q);
     const locations = [];
@@ -54,7 +55,8 @@ export const getEmployeeLocations = async (userId, limitCount = 50) => {
         timestamp: doc.data().timestamp.toDate(),
       });
     });
-    return locations;
+    locations.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
+    return locations.slice(0, limitCount);
   } catch (error) {
     console.error('Error getting employee locations:', error);
     return [];
@@ -62,29 +64,38 @@ export const getEmployeeLocations = async (userId, limitCount = 50) => {
 };
 
 /**
- * Listener en tiempo real para ubicaciones de empleado
- * Útil para el mapa en admin
+ * Listener en tiempo real para la última ubicación de un empleado (hoy).
+ * Útil para el mapa en admin.
+ *
+ * Nota: usa dos filtros de igualdad (userId + date) en vez de
+ * where + orderBy sobre campos distintos, lo que requeriría un índice
+ * compuesto que no existe — eso hacía que onSnapshot fallara en
+ * silencio (sin callback de error) y el mapa nunca recibiera datos.
  */
 export const subscribeToEmployeeLocations = (userId, callback) => {
   try {
     const q = query(
       collection(db, 'locations'),
       where('userId', '==', userId),
-      orderBy('timestamp', 'desc'),
-      limit(1)
+      where('date', '==', localDateStr())
     );
 
-    const unsubscribe = onSnapshot(q, (querySnapshot) => {
-      const locations = [];
-      querySnapshot.forEach((doc) => {
-        locations.push({
-          id: doc.id,
-          ...doc.data(),
-          timestamp: doc.data().timestamp.toDate(),
+    const unsubscribe = onSnapshot(
+      q,
+      (querySnapshot) => {
+        const locations = [];
+        querySnapshot.forEach((doc) => {
+          locations.push({
+            id: doc.id,
+            ...doc.data(),
+            timestamp: doc.data().timestamp.toDate(),
+          });
         });
-      });
-      callback(locations);
-    });
+        locations.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
+        callback(locations.slice(0, 1));
+      },
+      (error) => console.warn('[firebaseService] subscribeToEmployeeLocations error', error)
+    );
 
     return unsubscribe;
   } catch (error) {
@@ -94,31 +105,39 @@ export const subscribeToEmployeeLocations = (userId, callback) => {
 };
 
 /**
- * Listener en tiempo real para ubicaciones de múltiples empleados
- * Útil para mostrar a todos los empleados en el mapa
+ * Listener en tiempo real para ubicaciones de múltiples empleados.
+ * Útil para mostrar a todos los empleados en el mapa.
+ *
+ * Misma corrección que subscribeToEmployeeLocations: filtros de igualdad
+ * (userId + date de hoy) en vez de where + orderBy, y manejo de errores
+ * para no fallar en silencio.
  */
 export const subscribeToAllEmployeeLocations = (employeeIds, callback) => {
   try {
-    // Para cada empleado, obtener su última ubicación
+    const today = localDateStr();
     const unsubscribers = employeeIds.map((userId) => {
       const q = query(
         collection(db, 'locations'),
         where('userId', '==', userId),
-        orderBy('timestamp', 'desc'),
-        limit(1)
+        where('date', '==', today)
       );
 
-      return onSnapshot(q, (querySnapshot) => {
-        const locations = [];
-        querySnapshot.forEach((doc) => {
-          locations.push({
-            id: doc.id,
-            ...doc.data(),
-            timestamp: doc.data().timestamp.toDate(),
+      return onSnapshot(
+        q,
+        (querySnapshot) => {
+          const locations = [];
+          querySnapshot.forEach((doc) => {
+            locations.push({
+              id: doc.id,
+              ...doc.data(),
+              timestamp: doc.data().timestamp.toDate(),
+            });
           });
-        });
-        callback({ userId, locations });
-      });
+          locations.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
+          callback({ userId, locations: locations.slice(0, 1) });
+        },
+        (error) => console.warn(`[firebaseService] subscribeToAllEmployeeLocations error (${userId})`, error)
+      );
     });
 
     // Retornar función para desuscribirse de todos

@@ -11,6 +11,7 @@ import {
   Timestamp,
 } from 'firebase/firestore';
 import { db } from './firebaseConfig';
+import { localDateStr } from '../utils/date';
 
 /**
  * Inicia una jornada en Firestore.
@@ -18,7 +19,7 @@ import { db } from './firebaseConfig';
  */
 export const startSession = async (userId) => {
   const now = Timestamp.now();
-  const date = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
+  const date = localDateStr(); // YYYY-MM-DD
 
   const docRef = await addDoc(collection(db, 'sessions'), {
     userId,
@@ -66,7 +67,7 @@ export const getActiveSession = async (userId) => {
  * Ordenado client-side para evitar índice compuesto en Firestore.
  */
 export const getTodaySessions = async () => {
-  const today = new Date().toISOString().split('T')[0];
+  const today = localDateStr();
   const q = query(
     collection(db, 'sessions'),
     where('date', '==', today)
@@ -79,6 +80,30 @@ export const getTodaySessions = async () => {
     endTime: d.data().endTime?.toDate() ?? null,
   }));
   return sessions.sort((a, b) => (b.startTime?.getTime() ?? 0) - (a.startTime?.getTime() ?? 0));
+};
+
+/**
+ * Jornada de un empleado en una fecha concreta (YYYY-MM-DD).
+ * Si hubo más de una jornada ese día, devuelve la más reciente.
+ * Usa dos filtros de igualdad para evitar índice compuesto.
+ */
+export const getSessionByUserAndDate = async (userId, dateStr) => {
+  const q = query(
+    collection(db, 'sessions'),
+    where('userId', '==', userId),
+    where('date', '==', dateStr),
+    limit(5)
+  );
+  const snap = await getDocs(q);
+  if (snap.empty) return null;
+  const sessions = snap.docs.map((d) => ({
+    id: d.id,
+    ...d.data(),
+    startTime: d.data().startTime?.toDate() ?? null,
+    endTime: d.data().endTime?.toDate() ?? null,
+  }));
+  sessions.sort((a, b) => (b.startTime?.getTime() ?? 0) - (a.startTime?.getTime() ?? 0));
+  return sessions[0];
 };
 
 /**
@@ -108,7 +133,7 @@ export const getSessionsByUserId = async (userId, limitCount = 30) => {
 export const getAllSessionsByDate = async (limitDays = 7) => {
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() - limitDays);
-  const cutoffStr = cutoff.toISOString().split('T')[0];
+  const cutoffStr = localDateStr(cutoff);
 
   const q = query(
     collection(db, 'sessions'),

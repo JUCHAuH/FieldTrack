@@ -1,6 +1,6 @@
 import React, { useState, useCallback } from 'react';
-import { View, Text, ScrollView, RefreshControl, StyleSheet, SafeAreaView, ActivityIndicator } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
+import { View, Text, ScrollView, RefreshControl, TouchableOpacity, StyleSheet, SafeAreaView, ActivityIndicator } from 'react-native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import Avatar from '../../components/common/Avatar';
 import StatTile from '../../components/admin/StatTile';
 import { getAllEmployees } from '../../services/userManagementService';
@@ -29,6 +29,7 @@ const formatDateLabel = (dateStr) => {
 };
 
 const HistoryScreen = () => {
+  const navigation = useNavigation();
   const [grouped, setGrouped] = useState({});
   const [userMap, setUserMap] = useState({});
   const [loading, setLoading] = useState(true);
@@ -116,7 +117,14 @@ const HistoryScreen = () => {
                 if (!emp) return null;
                 const colorIdx = Object.keys(userMap).indexOf(session.userId);
                 return (
-                  <View key={session.id} style={styles.recordRow}>
+                  <TouchableOpacity
+                    key={session.id}
+                    style={styles.recordRow}
+                    onPress={() => navigation.navigate('EmployeeDetail', {
+                      employee: { id: emp.uid, name: emp.displayName, initials: getInitials(emp.displayName) },
+                      date: session.date,
+                    })}
+                  >
                     <Avatar
                       initials={getInitials(emp.displayName)}
                       size={36}
@@ -135,7 +143,7 @@ const HistoryScreen = () => {
                         <Text style={styles.recActive}>● activo</Text>
                       )}
                     </View>
-                  </View>
+                  </TouchableOpacity>
                 );
               })}
             </View>

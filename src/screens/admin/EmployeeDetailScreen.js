@@ -8,6 +8,8 @@ import MapView, { Marker, Polyline } from 'react-native-maps';
 import Avatar from '../../components/common/Avatar';
 import StatTile from '../../components/admin/StatTile';
 import { getEmployeeLocationsForDate } from '../../services/firebaseService';
+import { getSessionByUserAndDate } from '../../services/sessionsService';
+import { localDateStr } from '../../utils/date';
 import colors from '../../theme/colors';
 
 // ─── Utilidades geográficas ───────────────────────────────────────────────────
@@ -72,6 +74,15 @@ const calcRegion = (locs) => {
   };
 };
 
+// ─── Fechas ────────────────────────────────────────────────────────────────────
+
+const toDateStr = (d) => localDateStr(d);
+
+const isToday = (d) => toDateStr(d) === toDateStr(new Date());
+
+const fmtDateLabel = (d) =>
+  d.toLocaleDateString('es-BO', { weekday: 'long', day: 'numeric', month: 'short' });
+
 // ─── Formato ─────────────────────────────────────────────────────────────────
 
 const fmtTime = (date) =>
@@ -83,37 +94,85 @@ const fmtDuration = (ms) => {
   return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m} min`;
 };
 
+const fmtElapsed = (startDate) => fmtDuration(Date.now() - (startDate?.getTime() ?? Date.now()));
+
 // ─── Componente ──────────────────────────────────────────────────────────────
 
 const EmployeeDetailScreen = () => {
   const navigation = useNavigation();
-  const { employee } = useRoute().params;
-  const session = employee._session ?? null;
+  const { employee, date } = useRoute().params;
 
+  const [selectedDate, setSelectedDate] = useState(() => (date ? new Date(`${date}T12:00:00`) : new Date()));
+  const [session, setSession] = useState(null);
   const [locations, setLocations] = useState([]);
   const [stops, setStops] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
     const load = async () => {
-      const today = new Date().toISOString().split('T')[0];
-      const locs = await getEmployeeLocationsForDate(employee.id, today);
-      const detected = detectStops(locs);
+      setLoading(true);
+      const dateStr = toDateStr(selectedDate);
+      const [locs, sess] = await Promise.all([
+        getEmployeeLocationsForDate(employee.id, dateStr),
+        getSessionByUserAndDate(employee.id, dateStr),
+      ]);
+      if (!active) return;
       setLocations(locs);
-      setStops(detected);
+      setStops(detectStops(locs));
+      setSession(sess);
       setLoading(false);
     };
     load();
-  }, [employee.id]);
+    return () => { active = false; };
+  }, [employee.id, selectedDate]);
+
+  const changeDate = (delta) => {
+    setSelectedDate((d) => {
+      const nd = new Date(d);
+      nd.setDate(nd.getDate() + delta);
+      return nd;
+    });
+  };
 
   const totalKm = locations.length > 1 ? calcTotalKm(locations) : '0.0';
   const region = calcRegion(locations);
+  const dateIsToday = isToday(selectedDate);
 
-  // Construir línea de tiempo desde sesión + paradas detectadas
+  const isActive = session && !session.endTime;
+  const hoursLabel = session
+    ? (isActive ? fmtElapsed(session.startTime) : fmtDuration(session.durationMs))
+    : '—';
+  const sinceLabel = session?.startTime ? fmtTime(session.startTime) : null;
+  const statusLabel = session
+    ? (isActive ? '● activo ahora' : 'Jornada completada')
+    : (dateIsToday ? 'Sin jornada hoy' : 'Sin jornada este día');
+
+  // Construir línea de tiempo: inicio, puntos de ruta por hora, paradas, fin
   const timeline = [];
   if (session?.startTime) {
     timeline.push({ time: fmtTime(session.startTime), label: 'Inicio de jornada', color: colors.success });
   }
+
+  // Muestreo horario: un punto representativo por cada hora con datos
+  const hourly = [];
+  let lastHour = null;
+  for (const loc of locations) {
+    if (!loc.timestamp) continue;
+    const h = loc.timestamp.getHours();
+    if (h !== lastHour) {
+      hourly.push(loc);
+      lastHour = h;
+    }
+  }
+  for (const loc of hourly) {
+    timeline.push({
+      time: fmtTime(loc.timestamp),
+      label: `Punto registrado · ${loc.latitude.toFixed(5)}, ${loc.longitude.toFixed(5)}`,
+      color: colors.primaryLight,
+    });
+  }
+
   for (const stop of stops) {
     timeline.push({
       time: fmtTime(stop.startTime),
@@ -121,11 +180,19 @@ const EmployeeDetailScreen = () => {
       color: colors.warning,
     });
   }
-  if (session && !session.endTime) {
+
+  if (isActive) {
     timeline.push({ time: 'ahora', label: 'En movimiento', color: colors.primaryLight });
   } else if (session?.endTime) {
     timeline.push({ time: fmtTime(session.endTime), label: 'Fin de jornada', color: colors.danger });
   }
+
+  // Ordenar timeline cronológicamente (excepto "ahora" que va al final)
+  timeline.sort((a, b) => {
+    if (a.time === 'ahora') return 1;
+    if (b.time === 'ahora') return -1;
+    return a.time.localeCompare(b.time);
+  });
 
   return (
     <SafeAreaView style={styles.container}>
@@ -152,23 +219,38 @@ const EmployeeDetailScreen = () => {
           <Avatar initials={employee.initials} size={44} color="#1e2a40" />
           <View style={styles.empInfo}>
             <Text style={styles.empName}>{employee.name}</Text>
-            <Text style={styles.empSub}>
-              {session ? (session.endTime ? 'Jornada completada' : '● activo ahora') : 'Sin jornada hoy'}
-            </Text>
+            <Text style={styles.empSub}>{statusLabel}</Text>
           </View>
           <View style={styles.empRight}>
-            <Text style={styles.empHours}>{employee.hours ?? '—'}</Text>
+            <Text style={styles.empHours}>{hoursLabel}</Text>
             <Text style={styles.empSince}>
-              {employee.since ? `desde ${employee.since}` : 'sin iniciar'}
+              {sinceLabel ? `desde ${sinceLabel}` : 'sin iniciar'}
             </Text>
           </View>
         </View>
 
+        {/* Selector de fecha */}
+        <View style={styles.dateNav}>
+          <TouchableOpacity onPress={() => changeDate(-1)} style={styles.dateNavBtn}>
+            <Text style={styles.dateNavArrow}>‹</Text>
+          </TouchableOpacity>
+          <Text style={styles.dateNavLabel}>
+            {dateIsToday ? 'Hoy' : fmtDateLabel(selectedDate)}
+          </Text>
+          <TouchableOpacity
+            onPress={() => changeDate(1)}
+            disabled={dateIsToday}
+            style={styles.dateNavBtn}
+          >
+            <Text style={[styles.dateNavArrow, dateIsToday && styles.dateNavArrowDisabled]}>›</Text>
+          </TouchableOpacity>
+        </View>
+
         {/* Stats */}
         <View style={styles.statRow}>
-          <StatTile value={`${totalKm}`} label="km hoy" valueSize={18} />
+          <StatTile value={`${totalKm}`} label="km" valueSize={18} />
           <StatTile value={stops.length} label="paradas" valueSize={18} />
-          <StatTile value={employee.since ?? '—'} label="ingreso" valueSize={18} />
+          <StatTile value={sinceLabel ?? '—'} label="ingreso" valueSize={18} />
         </View>
 
         {/* Mapa */}
@@ -232,7 +314,9 @@ const EmployeeDetailScreen = () => {
         )}
 
         {!loading && locations.length === 0 && (
-          <Text style={styles.empty}>Sin datos de ubicación para hoy</Text>
+          <Text style={styles.empty}>
+            {dateIsToday ? 'Sin datos de ubicación para hoy' : 'Sin datos de ubicación para este día'}
+          </Text>
         )}
       </ScrollView>
     </SafeAreaView>
@@ -281,6 +365,25 @@ const styles = StyleSheet.create({
   empRight: { alignItems: 'flex-end' },
   empHours: { fontSize: 18, fontWeight: '500', color: colors.primaryLight, marginBottom: 2 },
   empSince: { fontSize: 10, color: colors.textHint },
+  dateNav: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: colors.surface,
+    borderRadius: 10,
+    borderWidth: 0.5,
+    borderColor: colors.border,
+    paddingHorizontal: 4,
+  },
+  dateNavBtn: { paddingHorizontal: 18, paddingVertical: 8 },
+  dateNavArrow: { fontSize: 20, color: colors.primaryLight, fontWeight: '600' },
+  dateNavArrowDisabled: { color: colors.border },
+  dateNavLabel: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: colors.text,
+    textTransform: 'capitalize',
+  },
   statRow: { flexDirection: 'row', gap: 8 },
   map: { height: 240, borderRadius: 14, overflow: 'hidden' },
   mapPlaceholder: {

@@ -15,7 +15,7 @@ import {
   addHistoryRecord,
   getHistory,
 } from '../../services/storageService';
-import { startSession, endSession } from '../../services/sessionsService';
+import { startSession, endSession, getActiveSession } from '../../services/sessionsService';
 import colors from '../../theme/colors';
 
 const getGreeting = () => {
@@ -42,16 +42,38 @@ const HomeScreen = () => {
 
   useEffect(() => {
     const restore = async () => {
-      const [session, hist] = await Promise.all([getSession(), getHistory()]);
+      const [localSession, hist] = await Promise.all([getSession(), getHistory()]);
       setHistory(hist.slice(0, 3));
+
+      let session = localSession;
+
+      if (!session) {
+        // Storage local vacío (reinstalación, caché limpiada) pero puede haber
+        // quedado una jornada abierta en Firestore (endTime: null). Sin esto,
+        // ese registro queda "activo" para siempre en el panel del admin.
+        try {
+          const orphan = await getActiveSession(user.uid);
+          if (orphan) {
+            session = {
+              startTs: orphan.startTime?.toMillis() ?? Date.now(),
+              sessionId: orphan.id,
+            };
+            await saveSession(session);
+          }
+        } catch (e) {
+          console.warn('[HomeScreen] No se pudo verificar sesión activa', e);
+        }
+      }
+
       if (session) {
         const elapsed = Math.floor((Date.now() - session.startTs) / 1000);
         setStartTime(new Date(session.startTs));
         setSeconds(elapsed);
         setIsWorking(true);
         intervalRef.current = setInterval(() => setSeconds((s) => s + 1), 1000);
-        // Reinicia el tracking en foreground si la app fue cerrada y reabierta
+        // Reinicia el tracking (foreground + background) si la app fue cerrada y reabierta
         startTracking();
+        locationService.startBackgroundLocationTracking();
       }
     };
     restore();
